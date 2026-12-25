@@ -188,21 +188,20 @@ function startLogin(){
     .finally(() => { introOn = false; shell.forEach(el => { el.inert = false; }); });
 }
 
+export let login = null;
 async function boot(){
   I18N.initLangToggle();
   I18N.applyDom();
   const q = new URLSearchParams(location.search);
-  const login = q.get('linkstart') === '0' || q.has('debug') ? null : startLogin();   // same switch-off as floor 80: automation and debug skip it
+  login = q.get('linkstart') === '0' || q.has('debug') ? null : startLogin();   // same switch-off as floor 80: automation and debug skip it
   const {spec, source} = await loadSpec();
   G.spec = spec; G.source = source;
   G.size = {w: 0, h: 0};
   try {
     const THREE = await import('three');
     app3d = createApp3D(G, THREE, await loadDeps(THREE));
-  } catch (e) {   // no WebGL, or the three.js CDN is unreachable: say so instead of a blank page
-    console.error(e);
-    $('nogl').classList.remove('hidden');
-    return;
+  } catch (e) {   // no WebGL: the loading screen says so (an unreachable three.js CDN already fails the import of this file)
+    throw Object.assign(new Error('3D could not start', {cause: e}), {reason: I18N.t('core.msg.noWebgl')});
   }
   G.app3d = app3d;                // exposed for inspection (scene, camera, renderer)
   const ids = new Set();
@@ -230,6 +229,7 @@ async function boot(){
   mountMinimap(G, app3d.cam);
   mountMenu(G);
   if (login) await login;
-  app3d.start();
+  await app3d.start();
 }
-if (!new URLSearchParams(location.search).get('selftest')) boot();   // selftest imports this file for snapshot/restore only
+// resolves after the first drawn frame; selftest imports this file for snapshot/restore only
+export const booting = new URLSearchParams(location.search).get('selftest') ? null : boot();

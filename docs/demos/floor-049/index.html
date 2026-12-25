@@ -8,7 +8,14 @@
 html,body{margin:0;height:100%;display:flex;flex-direction:column;background:#0b0e14;color:#e8e3d8;font-family:"Microsoft JhengHei",system-ui,sans-serif;overflow:hidden;touch-action:none}
 #stage{display:flex;flex:1;min-height:0;overflow:hidden}
 #view{position:relative;flex:1;min-width:0}
-#nogl{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;font-size:16px;line-height:1.7;color:#ffb36b}
+/* covers the page from the first paint until the first 3D frame; under the LINK START login (z-index 99990) */
+#loading{position:fixed;inset:0;z-index:1000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;text-align:center;font-size:16px;line-height:1.7;background:#0b0e14;transition:opacity .4s,visibility .4s}
+#loading.done{opacity:0;visibility:hidden;pointer-events:none}
+#loading p{margin:0}
+#loading button{min-height:44px;padding:8px 18px}
+#loading .spin{width:44px;height:44px;border-radius:50%;border:3px solid rgba(255,210,122,.25);border-top-color:#ffd27a;animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(1turn)}}
+@media (prefers-reduced-motion:reduce){#loading{transition:none}#loading .spin{animation-duration:6s}}
 #touch{position:absolute;inset:0;z-index:10;pointer-events:none;user-select:none;-webkit-user-select:none;touch-action:none}
 #touch>*{pointer-events:auto;touch-action:none}
 #stick{position:absolute;left:18px;bottom:18px;width:130px;height:130px;border-radius:50%;background:rgba(10,12,18,.35);border:2px solid rgba(255,210,122,.45)}
@@ -153,6 +160,7 @@ body[data-scene] #side{left:12px;top:60px}
   <meta name="twitter:image" content="https://waterdolphinkiller.github.io/sao-100-floors/og-image.jpg" />
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"第 49 層：邁延山丘與暗夜交易道（第三人稱 3D 實機）| SAO 100 Floors","url":"https://waterdolphinkiller.github.io/sao-100-floors/demos/floor-049/","description":"SAO 100 Floors 第 49 層「邁延山丘與暗夜交易道（Myujen）」瀏覽器實機世界（層主：@dimon-kee）：黃金暮色的梯田山丘、終年長昏的谷底商路、鉚接巨柱與夜梁的深影帶、谷西端關隘迷宮塔。免安裝點擊即玩。","applicationCategory":"GameApplication","operatingSystem":"Web Browser (WebGL / WebGPU)","isAccessibleForFree":true,"image":"https://waterdolphinkiller.github.io/sao-100-floors/og-image.jpg","isPartOf":{"@type":"WebSite","url":"https://waterdolphinkiller.github.io/sao-100-floors/"}}</script>
 </head><body>
+<div id="loading"><div class="spin" aria-hidden="true"></div><p role="status">第 49 層 載入中… / Loading</p><button type="button" class="hidden" onclick="location.reload()">重新整理 / Reload</button></div>
 <div class="panel" id="ui">
 <div id="intro"><b data-i18n="core.ui.title"></b> <span data-i18n="core.ui.goal"></span></div>
 <div id="ctl" data-scene="valley">
@@ -170,7 +178,7 @@ body[data-scene] #side{left:12px;top:60px}
 <div id="plate" data-scene="valley"><div class="pl-name"><i aria-hidden="true"></i><span data-i18n="core.plate.name"></span></div><div class="pl-gauge"><div class="pl-frame" id="pl-meter" role="meter" aria-valuemin="0"><div id="pl-fill"></div></div><div class="pl-sub"><span id="pl-num"></span><span id="pl-phase"></span></div></div></div>
 <button id="menubtn" aria-controls="side" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
 <div id="combat" role="group"><div class="crow" id="c-top"><button id="c-sw" class="cb big" data-scene="valley" aria-keyshortcuts="F"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18L18 6M15 5h4v4M8 13l3 3M5 19l2-2"/></svg></span><span class="key" aria-hidden="true">F</span></button></div><div class="crow" id="c-low"><div id="lampwrap" data-scene="valley"><button id="lampbtn" class="cb" aria-controls="lamppanel" aria-expanded="false"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v3M8 5h8M8 5l-2 5v7h12v-7l-2-5M7 17l-1 3h12l-1-3"/><ellipse cx="12" cy="12" rx="2.2" ry="3"/></svg></span><span class="key" aria-hidden="true">L</span></button><div id="lamppanel" role="group"><button data-lamp="coloured" aria-keyshortcuts="1"><b>1</b><span data-i18n="core.lamp.coloured"></span></button><button data-lamp="white" aria-keyshortcuts="2"><b>2</b><span data-i18n="core.lamp.white"></span></button><button data-lamp="dark" aria-keyshortcuts="3"><b>3</b><span data-i18n="core.lamp.dark"></span></button></div></div></div></div>
-<div id="msg" role="status"></div><div id="touch" class="hidden"><div id="stick"><div id="knob"></div></div><div id="tbtns"><button id="t-lamp"></button><button id="t-sw" data-i18n="core.touch.sword"></button><button id="t-act" data-i18n="core.touch.act"></button><button id="t-go" data-i18n="core.ui.move"></button></div></div><div id="nogl" class="hidden" data-i18n="core.msg.noWebgl"></div></div>
+<div id="msg" role="status"></div><div id="touch" class="hidden"><div id="stick"><div id="knob"></div></div><div id="tbtns"><button id="t-lamp"></button><button id="t-sw" data-i18n="core.touch.sword"></button><button id="t-act" data-i18n="core.touch.act"></button><button id="t-go" data-i18n="core.ui.move"></button></div></div></div>
 
 <div id="side">
 <div class="panel" id="hud">
@@ -203,7 +211,23 @@ body[data-scene] #side{left:12px;top:60px}
 <script type="module">
 // ?selftest=1 runs the assertions on this very page; otherwise the game boots.
 const test = new URLSearchParams(location.search).get("selftest");
-import(test ? "./selftest.js" : "./game.js").then(m => { if (!test) import("./atlas.js").then(a => a.mountAtlas(m.G)); });   // the floor map mounts beside the minimap
+const box = document.getElementById("loading");
+const explain = text => { box.querySelector("p").textContent = text; box.querySelector("button").classList.remove("hidden"); };
+const slow = () => setTimeout(() => explain("載入比平常久，可以再等一下，或重新整理。 / This is taking longer than usual. Wait a little more, or reload."), 30000);
+let timer = test ? 0 : slow();   // started here so that a stalled game.js download is caught too
+import(test ? "./selftest.js" : "./game.js").then(async m => {
+  if (test) return;   // the results page replaces the whole body, loading screen included
+  import("./atlas.js").then(a => a.mountAtlas(m.G));   // the floor map mounts beside the minimap
+  // time spent in the LINK START login does not count; without a login the first timer runs on
+  const login = m.login && (clearTimeout(timer), m.login.then(() => { timer = slow(); }));
+  const [boot] = await Promise.allSettled([m.booting, login]);   // so a failure shows once the login is out of the way
+  if (boot.status === "rejected") throw boot.reason;
+  box.classList.add("done");
+}).catch(e => {
+  console.error(e);
+  box.querySelector(".spin").remove();
+  explain(e.reason || "載入失敗，請檢查網路連線後重新整理。 / Loading failed. Check your connection, then reload.");
+}).finally(() => clearTimeout(timer));
 </script>
   <a id="sao-seo-backlink" href="../../" style="position:fixed;bottom:8px;left:50%;transform:translateX(-50%);z-index:25;padding:4px 12px;border-radius:999px;background:rgba(8,10,14,0.72);border:1px solid rgba(201,169,110,0.38);color:#e6ce9e;font-family:monospace;font-size:11px;letter-spacing:0.06em;text-decoration:none;opacity:0.74;backdrop-filter:blur(8px);white-space:nowrap;" title="返回 SAO 100 Floors 百層觀測塔">🏰 SAO 100 Floors 觀測塔 ↗</a>
 </body></html>

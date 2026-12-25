@@ -497,6 +497,43 @@ selftestDialogue(ok);
   ok("[HUD] 短視窗（高 ≤ 330 px）提燈面板改成一排圓形數字鈕（不再往上長到小地圖）", !!short && [...short.cssRules].some(r => r.selectorText === "#lamppanel" && r.style.flexDirection === "row"));
 }
 
+/* ---- 載入畫面 ---- */
+{
+  const box = document.getElementById("loading"), html = await (await fetch("./index.html")).text();
+  if (!box) ok("[載入] index.html 有 #loading", false); else {
+  const fresh = box.cloneNode(true), css = getComputedStyle(box), r = box.getBoundingClientRect();
+  ok("[載入] 載入畫面是 index.html 的靜態標記、蓋滿整頁、在遊戲各層之上、登入（99990）之下", /<body>\s*<div id="loading">/.test(html) && css.position === "fixed" && r.width >= innerWidth && r.height >= innerHeight && +css.zIndex > 100 && +css.zIndex < 99990);
+  ok("[載入] 載入中是 role=status、中英都有；重新整理鈕平常隱藏", /第 49 層 載入中… \/ Loading/.test(box.querySelector("[role=status]").textContent) && getComputedStyle(box.querySelector("button")).display === "none");
+  ok("[載入] 收起後看不見、不擋點擊也拿不到焦點", (() => { box.style.transition = "none"; box.classList.add("done"); const s = getComputedStyle(box); return s.visibility === "hidden" && s.pointerEvents === "none"; })());
+  const gs = await (await fetch("./game.js")).text(), a3 = await (await fetch("./app3d.js")).text();
+  ok("[載入] 第一個 3D 畫格呈現之後（再過一個畫格）start() 才完成，booting 就是 boot() 的結果", /await app3d\.start\(\);/.test(gs) && /export const booting = [^;]*\? null : boot\(\);/.test(gs) && /loop\(now\); requestAnimationFrame\(done\); \} catch \(e\) \{ fail\(e\); \}/.test(a3));
+  // index.html 的啟動腳本原樣執行，只把 import() 與計時器換成可控制的替身
+  const src = html.match(/<script type="module">([\s\S]*?)<\/script>/)[1].replaceAll("import(", "load("), tick = () => new Promise(f => setTimeout(f));
+  const run = () => {
+    const el = fresh.cloneNode(true), timers = new Set(), h = {el, timers, text: () => el.querySelector("p").textContent, button: () => !el.querySelector("button").classList.contains("hidden")};
+    const game = new Promise(yes => { h.arrive = yes; });
+    new Function("load", "location", "document", "setTimeout", "clearTimeout", "console", src)(p => p === "./atlas.js" ? new Promise(() => {}) : game,
+      {search: ""}, {getElementById: () => el}, (f, ms) => { const t = {f, ms}; timers.add(t); return t; }, t => timers.delete(t), {error(){}});
+    h.expire = () => timers.forEach(t => { timers.delete(t); t.f(); });
+    return h;
+  };
+  const stall = run(), [first30] = stall.timers; let lose;
+  stall.arrive({booting: new Promise((_, no) => { lose = no; })}); await tick();
+  const kept = first30.ms === 30000 && stall.timers.size === 1 && stall.timers.has(first30); stall.expire();
+  ok("[載入] 30 秒沒有第一個畫格：轉圈還在、改說比平常久、出現重新整理鈕；沒有登入時 game.js 到了也不重新計時", kept && /載入比平常久.*taking longer than usual/.test(stall.text()) && stall.button() && !!stall.el.querySelector(".spin"));
+  lose(new Error("x")); await tick();
+  const bad = run(); let endBad, loseBad; bad.expire();
+  bad.arrive({login: new Promise(f => { endBad = f; }), booting: new Promise((_, no) => { loseBad = no; })}); await tick();
+  loseBad({reason: "失敗原因"}); await tick();
+  const waited = /載入比平常久/.test(bad.text()) && !!bad.el.querySelector(".spin"); endBad(); await tick();
+  ok("[載入] 失敗蓋掉「比平常久」：登入結束前不動；之後顯示原因（沒有原因就用通用句）與按鈕、轉圈拿掉、不收起、不留計時器", /載入失敗/.test(stall.text()) && !stall.el.querySelector(".spin") && waited && bad.text() === "失敗原因" && bad.button() && !bad.el.querySelector(".spin") && !bad.el.classList.contains("done") && bad.timers.size === 0);
+  const held = run(); let endLogin, first;
+  held.arrive({login: new Promise(f => { endLogin = f; }), booting: new Promise(f => { first = f; })}); await tick();
+  const during = held.timers.size; endLogin(); await tick(); const after = held.timers.size; first(); await tick();
+  ok("[載入] 登入期間不計時、登入結束才重新算 30 秒；畫好第一格就收起並取消計時", during === 0 && after === 1 && held.el.classList.contains("done") && held.timers.size === 0 && !held.button());
+  }
+}
+
 atlasTests(ok);
 propsTests(ok);
 buildingsTests(ok);
