@@ -28,6 +28,47 @@ export function ridgeSpots(RL){
   };
 }
 
+/** Every solid piece of furniture on the ridge deck, from the same numbers scenes/hollow3d.js builds them from.
+ * One source: the scene blocks the player with these, and ?selftest=1 walks the routine's legs against them. */
+export function furniture(RL){
+  const P = ridgeSpots(RL), t = P.tea;
+  const teaTables = Array.from({length: 9}, (_, i) => {
+    const v = i < 4, tx = v ? t.x0 + 4.5 + i * 5.2 : t.x0 + 3.5 + (i - 4) * 5.4, tz = v ? t.z0 + 3 : t.z0 + 8.5;
+    return rect(tx - 0.8, tx + 0.8, tz - 0.8, tz + 0.8);
+  });
+  const stalls = RL.stalls.map(st => rect(st.x - 1.3, st.x + 1.3, st.z - 0.8, st.z + 0.8));
+  const F = {
+    table:   rect(P.table.x - P.table.w / 2, P.table.x + P.table.w / 2, P.table.z - P.table.d / 2, P.table.z + P.table.d / 2),
+    board:   rect(P.board.x - 1.3, P.board.x + 1.3, P.board.z - 0.3, P.board.z + 0.3),
+    counter: rect(t.cx - 5.6, t.cx + 5.6, P.counterZ - 0.7, P.counterZ + 0.7),
+    grind:   rect(P.dome.x - 4.7, P.dome.x + 4.7, P.grind.z - 3.1, P.grind.z - 1.7),
+    teaTables, stalls
+  };
+  F.all = [F.table, F.board, F.counter, F.grind, ...teaTables, ...stalls];
+  return F;
+}
+
+/** Body half-width kept clear of furniture: the stations themselves stand 0.6 m off a table, so anything over that would flag them. */
+export const CLEAR = 0.35;
+
+/** Does the straight line a→b pass through any of these rects? Sampled: a leg is at most WALK.maxWalk long and this
+ * runs when a station changes, not every frame, so ~100 points is cheaper than being clever. */
+export function blocked(a, b, rects, m = CLEAR){
+  const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 0.25));
+  for (let i = 0; i <= n; i++){
+    const u = i / n, x = a.x + (b.x - a.x) * u, z = a.z + (b.z - a.z) * u;
+    for (const r of rects) if (x > r.x0 - m && x < r.x1 + m && z > r.z0 - m && z < r.z1 + m) return true;
+  }
+  return false;
+}
+
+/** The legs that walk `from` to station `st`: the station's `via` turns are taken only when the straight line
+ * would go through the furniture, so a step down the row of hooks stays a step and does not detour down the aisle. */
+export function legTo(from, st, rects){
+  const via = st.via ? (Array.isArray(st.via) ? st.via : [st.via]) : [];
+  return via.length && blocked(from, st, rects) ? [...via, st] : [st];
+}
+
 /** yaw that makes a rig at `from` face `to` (rigs face local +z, so yaw = atan2(dx, dz)). */
 export const face = (from, to) => Math.atan2(to.x - from.x, to.z - from.z);
 
@@ -40,9 +81,16 @@ export function routine(HL, RL){
   const atLedger = {x: P.register.cx - 1.6, z: P.table.z - 1.1};      // at the hall door, turned in for the night
   const atGrind = {x: P.grind.x + 1.2, z: P.grind.z - 0.2};           // at her wheel, facing the shop counter
   const underDome = {x: P.dome.x + 2, z: P.dome.z + 6};               // under the dyed glass, where the colour reads true
+  // round the east end of her own counter: the wheel is behind it and the dome in front, so the straight line went through it
+  const grindVia = {x: P.dome.x + 9, z: P.grind.z - 2.2};
+  // out past the board, up the front of the hall, then in at the door: the long table runs between the board and that door
+  const tableVia = [{x: P.board.x - 2.2, z: P.board.z + 1.5}, {x: P.board.x - 2.2, z: P.table.z - 1.1}];
   const atCounter = {x: P.tea.cx + 0.8, z: P.counterZ - 1.9};
-  // the one corridor of the teahouse floor with no table in it, so the walk to the hooks does not go through the furniture
-  const teaAisle = {x: P.tea.x0 + 17, z: P.tea.z0 + 2.4};
+  // the one corridor of the teahouse floor with no table in it. Two points, not one: she turns into the aisle on her own
+  // line, walks it, and turns off on the far line — cutting the corner diagonally clipped the two rows of tables.
+  const aisleTop = {x: P.tea.x0 + 17, z: P.counterZ - 1.9};
+  const aisleEnd = {x: P.tea.x0 + 17, z: P.lampRowZ + 1.3};
+  const toCounter = [aisleEnd, aisleTop], toHooks = [aisleTop, aisleEnd];   // a `via` list is the way in, read from where she is
 
   return {
     // 薇拉·戈恩 — npc-vela-gorn.md daily_routine
@@ -54,25 +102,25 @@ export function routine(HL, RL){
       // 「執行退片。當日名單由她親手寫在門口木板上，寫完會站在板前看一會兒才回屋」
       long_dusk_second: {...atBoard, yaw: face(atBoard, P.board), pose: 'board'},
       // 「獨自留在本署整理籍簿」— the hall is solid, so this is her at its door, turned to go in
-      full_night:       {...atLedger, yaw: Math.PI, pose: 'ledger'}
+      full_night:       {...atLedger, yaw: Math.PI, pose: 'ledger', via: tableVia}
     },
     // 瑪瑞·霍恩 — npc-marrie-hone.md daily_routine
     marrie: {
       // 「鋪子自長昏（前）一路開到全夜結束」「繼續推磨」「鋪子不關，磨聲不停」
-      long_dusk_first:  {...atGrind, yaw: Math.PI, pose: 'grind'},
+      long_dusk_first:  {...atGrind, yaw: Math.PI, pose: 'grind', via: grindVia},
       // 「開秤鐘一響先停磨，把當日磨好的鏡片拿到穹頂下驗色——只有這段時間驗得準」
-      direct_noon:      {...underDome, yaw: Math.PI, pose: 'checking'},
-      long_dusk_second: {...atGrind, yaw: Math.PI, pose: 'grind'},
-      full_night:       {...atGrind, yaw: Math.PI, pose: 'grind'}
+      direct_noon:      {...underDome, yaw: Math.PI, pose: 'checking', via: grindVia},
+      long_dusk_second: {...atGrind, yaw: Math.PI, pose: 'grind', via: grindVia},
+      full_night:       {...atGrind, yaw: Math.PI, pose: 'grind', via: grindVia}
     },
     // 裴妮 — npc-penny.md daily_routine
     penny: {
       // 「開店前備料、擦杯子」「全日最忙的 35 分鐘」「她坐在櫃台後算帳」
-      long_dusk_first:  {...atCounter, yaw: 0, pose: 'counter', via: teaAisle},
-      direct_noon:      {...atCounter, yaw: 0, pose: 'counter', via: teaAisle},
+      long_dusk_first:  {...atCounter, yaw: 0, pose: 'counter', via: toCounter},
+      direct_noon:      {...atCounter, yaw: 0, pose: 'counter', via: toCounter},
       // 「收秤風灌下來時她會走到窗邊，把那排燈一盞一盞扶正」— one lamp at a time, down the row of hooks
-      long_dusk_second: {row: P.lampX, z: P.lampRowZ + 1.3, yaw: Math.PI, pose: 'lamps', via: teaAisle},
-      full_night:       {...atCounter, yaw: 0, pose: 'counter', via: teaAisle}
+      long_dusk_second: {row: P.lampX, z: P.lampRowZ + 1.3, yaw: Math.PI, pose: 'lamps', via: toHooks},
+      full_night:       {...atCounter, yaw: 0, pose: 'counter', via: toCounter}
     },
     // 奧倫·卡恩 — npc-oren-carn.md daily_routine. The card's day runs the whole floor; what the Hollow can show is
     // the village end of it, which is what strings/dialogue.js already has him say: at noon 「我要去交貨」(about to go up),

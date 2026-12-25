@@ -4,7 +4,7 @@
 import {FALLBACK} from './world-data.js';
 import * as T from './render/terrain.js';
 import {hollowLots, ridgeLots} from './scenes/hollow-layout.js';
-import {PHASES, WALK, walks, ridgeSpots, routine, stationAt, bounds} from './scenes/hollow-routine.js';
+import {PHASES, WALK, walks, ridgeSpots, routine, stationAt, bounds, furniture, blocked, legTo, CLEAR} from './scenes/hollow-routine.js';
 import {NPC_IDS} from './features/dialogue.js';
 
 const inRect = (p, r) => p.x >= r.x0 && p.x <= r.x1 && p.z >= r.z0 && p.z <= r.z1;
@@ -12,7 +12,7 @@ const gap = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
 export default function routineTests(ok){
   const S = FALLBACK, pillars = T.pillarSites(S), HL = hollowLots(pillars), RL = ridgeLots(HL.xc);
-  const P = ridgeSpots(RL), R = routine(HL, RL), B = bounds(HL, RL);
+  const P = ridgeSpots(RL), R = routine(HL, RL), B = bounds(HL, RL), F = furniture(RL);
   const all = [];
   for (const id of NPC_IDS) for (const p of PHASES) all.push({id, p, s: stationAt(R, id, p, 0)});
   const st = (id, p, f = 0) => stationAt(R, id, p, f);
@@ -70,12 +70,12 @@ export default function routineTests(ok){
       PHASES.every(() => true) && Math.abs(Math.abs(s0.yaw) - Math.PI) < 1e-9 &&
       [0, 0.3, 0.9, 1].every(f => { const s = st('penny', 'long_dusk_second', f); return P.lampX.includes(s.x) && Math.abs(s.z - P.lampRowZ) < 2; });
   })());
-  ok('[作息] 裴妮進出窗邊都走沒有桌子的那條走道（不穿過茶屋的九張桌子）', (() => {
-    const v = st('penny', 'long_dusk_second').via, c = st('penny', 'full_night').via;
-    if (!v || !c || v.x !== c.x || v.z !== c.z) return false;
-    const tables = [];
-    for (let i = 0; i < 9; i++){ const valley = i < 4; tables.push({x: valley ? P.tea.x0 + 4.5 + i * 5.2 : P.tea.x0 + 3.5 + (i - 4) * 5.4, z: valley ? P.tea.z0 + 3 : P.tea.z0 + 8.5}); }
-    return tables.every(t => Math.abs(t.x - v.x) > 1.6);
+  ok('[作息] 裴妮進出窗邊都走沒有桌子的那條走道，而且是「先轉進走道、走完再轉出去」，不是斜切過九張桌子', (() => {
+    const toHooks = st('penny', 'long_dusk_second').via, toCounter = st('penny', 'full_night').via;
+    if (!Array.isArray(toHooks) || toHooks.length !== 2 || !Array.isArray(toCounter) || toCounter.length !== 2) return false;
+    if (toHooks[0].x !== toHooks[1].x) return false;                                   // one aisle, walked along its own line
+    if (toCounter[0] !== toHooks[1] || toCounter[1] !== toHooks[0]) return false;      // the way back is the same aisle, read the other way
+    return F.teaTables.every(t => toHooks[0].x > t.x1 + CLEAR || toHooks[0].x < t.x0 - CLEAR);
   })());
 
   // --- 奧倫：卡裡的行程跑遍全層，窪裡能演的是村口那一端；台詞（strings/dialogue.js）演的就是這一端 ---
@@ -107,12 +107,35 @@ export default function routineTests(ok){
     const t = RL.reserved.tea, pad = b => ({x0: b.x0 - 0.3, x1: b.x1 + 0.3, z0: b.z0 - 0.3, z1: b.z1 + 0.3});
     const solid = [RL.reserved.register, RL.reserved.inn, RL.reserved.oil].map(pad)
       .concat([t.x0, t.x1].map(x => ({x0: x - 0.4, x1: x + 0.4, z0: t.z0, z1: t.z1})));   // the teahouse has posts and two side walls, no body
-    const walls = [{x0: P.table.x - P.table.w / 2, x1: P.table.x + P.table.w / 2, z0: P.table.z - P.table.d / 2 - 0.2, z1: P.table.z + P.table.d / 2 + 0.2},
-                   {x0: P.board.x - 1.3, x1: P.board.x + 1.3, z0: P.board.z - 0.4, z1: P.board.z + 0.4}];   // the long table and the board are solid too
-    return all.filter(({id}) => id !== 'oren').every(({s}) => ![...solid, ...walls].some(b => inRect(s, b)));
+    return all.filter(({id}) => id !== 'oren').every(({s}) => !solid.some(b => inRect(s, b)));
   })());
   ok('[作息] 沒有人站進走不進去的地方（巨柱柱腳、塔身：terrain.walkBlocked）',
     all.every(({s}) => !T.walkBlocked(s.x, s.z, S)));
+  // --- HentaiP 的試玩回報（PR #861）：換站的路線不可以穿過家具 ---
+  ok('[作息] 沒有人站在家具裡：長桌、木板、兩張櫃檯、茶屋九桌、攤位都是實心的（同一份 furniture()，場景拿它擋人）',
+    F.all.length === 4 + 9 + RL.stalls.length && all.every(({s}) => !blocked(s, s, F.all)));
+  ok('[作息] 每一段「走得到、看得見」的換站路線都不穿過家具：瑪瑞繞過自己的櫃檯、薇拉繞過長桌、裴妮走茶屋走道', (() => {
+    for (const id of NPC_IDS) for (let i = 0; i < PHASES.length; i++){
+      const a = st(id, PHASES[i], 0.999), b = st(id, PHASES[(i + 1) % PHASES.length], 0), d = gap(a, b);
+      if (d < 0.05 || !walks(d, 0)) continue;              // 0: the player is right there, so this is the walked case
+      let from = a;
+      for (const leg of legTo(a, b, F.all)){ if (blocked(from, leg, F.all)) return false; from = leg; }
+    }
+    return true;
+  })());
+  ok('[作息] 瑪瑞與薇拉那兩段真的多了轉折點（不是因為路線短才剛好沒撞到）', (() => {
+    const m = legTo(st('marrie', 'long_dusk_first'), st('marrie', 'direct_noon'), F.all);
+    const v = legTo(st('vela', 'long_dusk_second'), st('vela', 'full_night'), F.all);
+    return m.length === 2 && v.length === 3;
+  })());
+  ok('[作息] 轉折點只在真的擋路時才用：裴妮沿掛鉤一盞一盞挪位時，不會每挪一盞就折回走道', (() => {
+    for (let k = 0; k < 7; k++){
+      const a = st('penny', 'long_dusk_second', k / 8 + 0.001), b = st('penny', 'long_dusk_second', (k + 1) / 8 + 0.001);
+      if (gap(a, b) > 0.05 && legTo(a, b, F.all).length !== 1) return false;
+    }
+    return true;
+  })());
+
   ok('[作息] 查不存在的人或時段會直接報錯，不會靜靜給一個假站位', (() => {
     let a = false, b = false;
     try { stationAt(R, 'nobody', 'direct_noon'); } catch { a = true; }

@@ -8,7 +8,7 @@
 import {lookAt} from '../daycycle.js';
 import {phaseAt} from '../world-engine.js';
 import {LAYOUT, rng, rect, hollowLots, ridgeLots} from './hollow-layout.js';
-import {ridgeSpots, routine, stationAt, walks, WALK} from './hollow-routine.js';
+import {ridgeSpots, routine, stationAt, walks, legTo, furniture, WALK} from './hollow-routine.js';
 import {makeNpcs, makeCanvasTex} from './hollow-npc.js';
 import {buildHouse, houseDesign, crateStack, makeSink} from './buildings.js';
 import {buildPillars, makePillarMaterial} from './pillars.js';
@@ -47,6 +47,7 @@ export function makeHollowScene3D(){
     for (const k of ['box', 'cyl', 'ball', 'rock', 'cone', 'rod']){ s[k] = (...a) => SOL.push([k, a]); sH[k] = (...a) => SOLH.push([k, a]); g[k] = (...a) => GLO.push([k, a]); }
     const lampAt = (x, y, z, col = 0xeef3ff, pow = 1) => lamps.push({x, y, z, col, pow});
     const block = (x0, x1, z0, z1) => blockers.push(rect(x0, x1, z0, z1));
+    const blockRect = r => blockers.push(r);   // the furniture rects are shared with hollow-routine.js, so they are pushed as they are
 
     // ---- text on planks (signs, plates): redrawn when the language changes ----
     const font = px => `700 ${px}px "Microsoft JhengHei","PingFang TC",system-ui,sans-serif`;
@@ -70,6 +71,7 @@ export function makeHollowScene3D(){
     const pillars = TR.pillarSites(spec), HL = hollowLots(pillars), RL = ridgeLots(HL.xc);
     const SPOT = ridgeSpots(RL);   // the board, the long table, the counter, the row of hooks, the grinding shop: one source, shared with the routine
     S.spot = SPOT; S.route = routine(HL, RL);   // not `P`: the dome block below has a local P() for the rib points
+    const FURN = furniture(RL); S.furn = FURN.all;   // the solid furniture, from one set of numbers: it blocks the player below, and keeps the NPCs' legs out of it
     let ridgeY = -1e9;
     for (let x = RL.X0 - 20; x <= RL.X1 + 20; x += 6) for (let z = RL.Z.edge - 6; z <= RL.Z.deckEnd + 6; z += 6) ridgeY = Math.max(ridgeY, TR.valleyHeight(x, z, spec));
     const Y = ridgeY + 0.6;   // deck level: just above the highest natural crest in the town footprint
@@ -210,7 +212,7 @@ export function makeHollowScene3D(){
         s.box('#6a5238', SPOT.table.x, Y + 0.52, SPOT.table.z, SPOT.table.w, 1.04, SPOT.table.d);
         s.box('#4a3a2a', SPOT.table.x, Y + 1.07, SPOT.table.z, SPOT.table.w + 0.2, 0.07, SPOT.table.d + 0.2);
         for (const sx of [-1, 1]) s.cyl(SPOT.table.x + sx * (SPOT.table.w / 2 - 0.5), Y + 0.26, SPOT.table.z, 0.06, 0.52, '#3a2c20');
-        block(SPOT.table.x - SPOT.table.w / 2, SPOT.table.x + SPOT.table.w / 2, SPOT.table.z - SPOT.table.d / 2, SPOT.table.z + SPOT.table.d / 2);
+        blockRect(FURN.table);   // hollow-routine.js furniture(): one source for the furniture the NPCs must walk round
         const bx = SPOT.board.x, bz = SPOT.board.z;   // the board
         s.box('#5b4a36', bx, Y + 1.0, bz, 2.4, 1.7, 0.12); s.cyl(bx - 1.0, Y + 0.45, bz, 0.06, 0.9, '#3a2c20'); s.cyl(bx + 1.0, Y + 0.45, bz, 0.06, 0.9, '#3a2c20');
         const tb = makeCanvasTex(T, 512, 360, (c, cw, ch) => {
@@ -220,7 +222,7 @@ export function makeHollowScene3D(){
         });
         const bm = new T.MeshBasicMaterial({map: tb.tex}); fogMats.push(bm); refresh.push(tb.redraw);
         const bp = new T.Mesh(new T.PlaneGeometry(2.2, 1.5), bm); bp.position.set(bx, Y + 1.0, bz + 0.07); group.add(bp);
-        block(bx - 1.3, bx + 1.3, bz - 0.3, bz + 0.3);
+        blockRect(FURN.board);
       }
       // the Inn on the ridge and the oil press (steam from the louvres is the one warm cloud up here)
       {
@@ -245,10 +247,10 @@ export function makeHollowScene3D(){
         s.box('#3a3026', b.x0, Y + 1.3, (b.z0 + b.z1) / 2, 0.15, 2.6, d); s.box('#3a3026', b.x1, Y + 1.3, (b.z0 + b.z1) / 2, 0.15, 2.6, d);
         for (let i = 0; i < 9; i++){
           const valley = i < 4, tx = valley ? b.x0 + 4.5 + i * 5.2 : b.x0 + 3.5 + (i - 4) * 5.4, tz = valley ? b.z0 + 3 : b.z0 + 8.5;
-          s.box('#6a5238', tx, Y + 0.7, tz, 1.5, 0.1, 1.5); s.cyl(tx, Y + 0.35, tz, 0.07, 0.7, '#3a2c20'); block(tx - 0.8, tx + 0.8, tz - 0.8, tz + 0.8);
+          s.box('#6a5238', tx, Y + 0.7, tz, 1.5, 0.1, 1.5); s.cyl(tx, Y + 0.35, tz, 0.07, 0.7, '#3a2c20'); blockRect(FURN.teaTables[i]);
         }
         const kz = SPOT.counterZ;   // counter, a little in from the street edge; Penny stands north of it
-        s.box('#6a5238', cx, Y + 0.55, kz, 11, 1.1, 1.2); s.box('#4a3a2a', cx, Y + 1.12, kz, 11.2, 0.08, 1.4); block(cx - 5.6, cx + 5.6, kz - 0.7, kz + 0.7);
+        s.box('#6a5238', cx, Y + 0.55, kz, 11, 1.1, 1.2); s.box('#4a3a2a', cx, Y + 1.12, kz, 11.2, 0.08, 1.4); blockRect(FURN.counter);
         s.box('#2a2c30', cx - 1.5, Y + 2.9, kz - 2.5, 0.3, 0.42, 0.3); g.box('#4fd3b9', cx - 1.5, Y + 2.9, kz - 2.45, 0.2, 0.3, 0.24);   // her own lamp: one teal filter, two notches
         const lz = SPOT.lampRowZ;   // hooks outside the valley-side window
         // the count of eight is an inference, not setting text: "seven others on credit" (npcs/penny) plus the white lamp; the colours are ours
@@ -292,16 +294,16 @@ export function makeHollowScene3D(){
         S.spots = new T.Mesh(S.spotGeo, S.spotMat); S.spots.frustumCulled = false; S.spots.renderOrder = 6; S.spots.visible = false; group.add(S.spots);
         sign(dome.x, yb + 1.6, dome.z - R - 0.2, 7, 1.2, 'hollow.sign.market', Math.PI);
         // stalls round the dome (counter, awning in a filter colour, crates)
-        for (const st of RL.stalls){
+        for (const [si, st] of RL.stalls.entries()){
           const sr = rng(st.seed), c = FILTER[Math.floor(sr() * 4)];
           s.box(pick(sr, WOOD), st.x, Y + 0.5, st.z, 2.4, 1, 1.4); s.box(c, st.x, Y + 2.7, st.z - 0.2, 3.1, 0.1, 2.4, 0.18, 0, 0);
           for (const px of [-1.4, 1.4]) s.cyl(st.x + px, Y + 1.3, st.z - 1.1, 0.05, 2.6, '#3a2c20');
           if (sr() < 0.5) s.box(pick(sr, WOOD), st.x + 0.4, Y + 1.25, st.z, 0.6, 0.5, 0.6);
-          block(st.x - 1.3, st.x + 1.3, st.z - 0.8, st.z + 0.8);
+          blockRect(FURN.stalls[si]);
         }
         // Marrie's shop, under the south side of the dome: counter and shelves of blanks
         const mz = SPOT.grind.z;
-        s.box('#6a5238', dome.x, Y + 0.55, mz - 2.4, 9, 1.1, 1.2); s.box('#4a3a2a', dome.x, Y + 1.12, mz - 2.4, 9.2, 0.08, 1.4); block(dome.x - 4.7, dome.x + 4.7, mz - 3.1, mz - 1.7);
+        s.box('#6a5238', dome.x, Y + 0.55, mz - 2.4, 9, 1.1, 1.2); s.box('#4a3a2a', dome.x, Y + 1.12, mz - 2.4, 9.2, 0.08, 1.4); blockRect(FURN.grind);
         for (let i = 0; i < 4; i++){ s.box('#5a4a38', dome.x - 4 + i * 2.6, Y + 1.0, mz + 1.5, 2, 2, 0.4); s.ball('#9fd0e6', dome.x - 4 + i * 2.6, Y + 2.3, mz + 1.5, 0.35); }
         sign(dome.x, Y + 3.1, mz + 1.9, 5, 0.9, 'hollow.sign.grind', Math.PI);
       }
@@ -431,6 +433,7 @@ export function makeHollowScene3D(){
 
     // people: stand where this phase's daily_routine puts them, face the player when near, and open the dialogue when the player walks up
     const talk = ext.talking, pp = phaseAt(G.spec, G.state.clock.tMin), f = pp.min ? pp.intoMin / pp.min : 0;
+    const heldBy = talk && G.state.ext.dialogue ? G.state.ext.dialogue.npc : null;   // whoever the open card belongs to
     const rate = Math.max(1, (G.state.clock.speed || 1) / 60);
     for (const [id, rig] of Object.entries(S.npcs)){
       const st = stationAt(S.route, id, L.phase, f);
@@ -439,10 +442,12 @@ export function makeHollowScene3D(){
         const seen = Math.hypot(pl.metres - st.x, pl.z - st.z);
         rig.st = st;
         // short and in sight: walk it. Anything longer, or out of sight, is taken between frames — at 60x a phase is ~35 real seconds.
-        if (gap > 0.05 && walks(gap, seen)) rig.leg = st.via && gap > 6 ? [st.via, st] : [st];
+        // legTo adds the station's `via` turns only when the straight line would go through the furniture (hollow-routine.js).
+        if (gap > 0.05 && walks(gap, seen)) rig.leg = legTo(rig.pos, st, S.furn);
         else { rig.leg = null; rig.pos = {x: st.x, z: st.z}; }
       }
-      if (rig.leg){
+      if (rig.leg && id === heldBy){ rig.walking = false; }   // you are talking to this one: she waits until the card closes, then walks on
+      else if (rig.leg){
         const tgt = rig.leg[0], vx = tgt.x - rig.pos.x, vz = tgt.z - rig.pos.z, gap = Math.hypot(vx, vz), step = WALK.speed * rate * dt;
         if (gap <= step || gap < 1e-6){ rig.pos = {x: tgt.x, z: tgt.z}; rig.leg.shift(); if (!rig.leg.length) rig.leg = null; }
         else rig.pos = {x: rig.pos.x + vx / gap * step, z: rig.pos.z + vz / gap * step};

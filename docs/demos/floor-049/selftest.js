@@ -515,6 +515,14 @@ routineTests(ok);
   ok("[作息] 磨輪與工作檯留在鋪子裡：是場景的子物件，不掛在瑪瑞身上（她去穹頂時不會把磨檯一起扛走）",
     /S\.npcs\.marrie\.bench\.position\.set/.test(h3) && /group\.add\(S\.npcs\.marrie\.bench\)/.test(h3) && /const bench = new T\.Group\(\)/.test(hn) && !/b\.g\.add\(wheel\)/.test(hn));
   ok("[作息] 走路中不會自己彈出對話，也不會在半路對著玩家轉身", /&& !rig\.walking && G\.state\.scene === SCENE_ID/.test(h3) && /rig\.walking \? rig\.walkYaw/.test(h3));
+  ok("[作息] 家具只有一份座標：場景擋人用的就是 hollow-routine.js 的 furniture()，不再各寫一份（長桌、木板、兩張櫃檯、茶屋九桌、攤位）",
+    /S\.furn = FURN\.all/.test(h3) && /blockRect\(FURN\.table\)/.test(h3) && /blockRect\(FURN\.board\)/.test(h3) && /blockRect\(FURN\.counter\)/.test(h3) &&
+    /blockRect\(FURN\.grind\)/.test(h3) && /blockRect\(FURN\.teaTables\[i\]\)/.test(h3) && /blockRect\(FURN\.stalls\[si\]\)/.test(h3) &&
+    !/block\(SPOT\.table\.x|block\(cx - 5\.6|block\(dome\.x - 4\.7|block\(tx - 0\.8/.test(h3));
+  ok("[作息] 繞路是看路線有沒有撞到家具決定的，不是看距離夠不夠遠（原本 gap > 6 的寫死門檻已經移除）",
+    /legTo\(rig\.pos, st, S\.furn\)/.test(h3) && !/st\.via && gap > 6/.test(h3) && /export function legTo/.test(hr) && /export function blocked/.test(hr));
+  ok("[作息] 對話開著的時候，被搭話的那個人停下來；關掉之後才把剩下的路走完",
+    /const heldBy = talk && G\.state\.ext\.dialogue \? G\.state\.ext\.dialogue\.npc : null/.test(h3) && /if \(rig\.leg && id === heldBy\)\{ rig\.walking = false; \}/.test(h3));
   ok("[作息] 這一塊沒有引入任何外部素材（無 .glb、無貼圖檔、無 TextureLoader）",
     [h3, hn, hr].every(t => !/TextureLoader|GLTFLoader|\.glb|\.png|\.jpg|\.jpeg|\.webp|\.hdr/.test(t)));
   ok("[作息] 奧倫的擔子：靠近時一定放下（卡上「說話前先把擔子放下」），走路時一定在肩上", /const down = \(near \|\| \(st && st\.pose === 'ready'\)\) && !\(st && st\.walking\)/.test(hn));
