@@ -526,6 +526,8 @@ routineTests(ok);
   ok("[作息] 這一塊沒有引入任何外部素材（無 .glb、無貼圖檔、無 TextureLoader）",
     [h3, hn, hr].every(t => !/TextureLoader|GLTFLoader|\.glb|\.png|\.jpg|\.jpeg|\.webp|\.hdr/.test(t)));
   ok("[作息] 奧倫的擔子：靠近時一定放下（卡上「說話前先把擔子放下」），走路時一定在肩上", /const down = \(near \|\| \(st && st\.pose === 'ready'\)\) && !\(st && st\.walking\)/.test(hn));
+  ok("[作息] 走完一段路停下來時解除自動對白：人走到你旁邊不會自己開口（走上去搭話是玩家的動作）",
+    /rig\.leg = null; S\.armed\[id\] = false;/.test(h3));
   ok("[作息] 場景掛出 hollow3d 除錯把手（與 boss3d 同一套做法），站位與走動可以從主控台核對", /group\.userData\.hollow3d = S;/.test(h3));
   ok("[作息] 瑪瑞正照停磨（開秤鐘一響先停磨），鏡片只在驗色時在手上", /const check = st && st\.pose === 'checking'/.test(hn) && /rig\.pane\.visible = !!check/.test(hn));
 }

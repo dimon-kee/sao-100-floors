@@ -449,7 +449,8 @@ export function makeHollowScene3D(){
       if (rig.leg && id === heldBy){ rig.walking = false; }   // you are talking to this one: she waits until the card closes, then walks on
       else if (rig.leg){
         const tgt = rig.leg[0], vx = tgt.x - rig.pos.x, vz = tgt.z - rig.pos.z, gap = Math.hypot(vx, vz), step = WALK.speed * rate * dt;
-        if (gap <= step || gap < 1e-6){ rig.pos = {x: tgt.x, z: tgt.z}; rig.leg.shift(); if (!rig.leg.length) rig.leg = null; }
+        // arriving next to the player must not open the card: walking up to someone is the player's move, not hers.
+        if (gap <= step || gap < 1e-6){ rig.pos = {x: tgt.x, z: tgt.z}; rig.leg.shift(); if (!rig.leg.length){ rig.leg = null; S.armed[id] = false; } }
         else rig.pos = {x: rig.pos.x + vx / gap * step, z: rig.pos.z + vz / gap * step};
         rig.walking = !!rig.leg; rig.walkYaw = Math.atan2(vx, vz);
       } else rig.walking = false;
