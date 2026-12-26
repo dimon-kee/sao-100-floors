@@ -8,7 +8,7 @@
 import {lookAt} from '../daycycle.js';
 import {phaseAt} from '../world-engine.js';
 import {LAYOUT, rng, rect, hollowLots, ridgeLots} from './hollow-layout.js';
-import {ridgeSpots, routine, stationAt, walks, legTo, furniture, WALK} from './hollow-routine.js';
+import {ridgeSpots, routine, stationAt, retarget, walkStep, furniture, WALK} from './hollow-routine.js';
 import {makeNpcs, makeCanvasTex} from './hollow-npc.js';
 import {buildHouse, houseDesign, crateStack, makeSink} from './buildings.js';
 import {buildPillars, makePillarMaterial} from './pillars.js';
@@ -436,23 +436,15 @@ export function makeHollowScene3D(){
     const heldBy = talk && G.state.ext.dialogue ? G.state.ext.dialogue.npc : null;   // whoever the open card belongs to
     const rate = Math.max(1, (G.state.clock.speed || 1) / 60);
     for (const [id, rig] of Object.entries(S.npcs)){
-      const st = stationAt(S.route, id, L.phase, f);
-      if (st.x !== rig.st.x || st.z !== rig.st.z || st.pose !== rig.st.pose){
-        const gap = Math.hypot(st.x - rig.pos.x, st.z - rig.pos.z);
-        const seen = Math.hypot(pl.metres - st.x, pl.z - st.z);
-        rig.st = st;
-        // short and in sight: walk it. Anything longer, or out of sight, is taken between frames — at 60x a phase is ~35 real seconds.
-        // legTo adds the station's `via` turns only when the straight line would go through the furniture (hollow-routine.js).
-        if (gap > 0.05 && walks(gap, seen)) rig.leg = legTo(rig.pos, st, S.furn);
-        else { rig.leg = null; rig.pos = {x: st.x, z: st.z}; }
-      }
+      const st = stationAt(S.route, id, L.phase, f, rig.late);
+      // short and in sight: walk it. Anything longer, or out of sight, is taken between frames — at 60x a phase is ~35 real seconds.
+      retarget(rig, st, S.furn, Math.hypot(pl.metres - st.x, pl.z - st.z));
       if (rig.leg && id === heldBy){ rig.walking = false; }   // you are talking to this one: she waits until the card closes, then walks on
       else if (rig.leg){
-        const tgt = rig.leg[0], vx = tgt.x - rig.pos.x, vz = tgt.z - rig.pos.z, gap = Math.hypot(vx, vz), step = WALK.speed * rate * dt;
+        rig.walkYaw = walkStep(rig, WALK.speed * rate * dt);
+        rig.walking = !!rig.leg;
         // arriving next to the player must not open the card: walking up to someone is the player's move, not hers.
-        if (gap <= step || gap < 1e-6){ rig.pos = {x: tgt.x, z: tgt.z}; rig.leg.shift(); if (!rig.leg.length){ rig.leg = null; S.armed[id] = false; } }
-        else rig.pos = {x: rig.pos.x + vx / gap * step, z: rig.pos.z + vz / gap * step};
-        rig.walking = !!rig.leg; rig.walkYaw = Math.atan2(vx, vz);
+        if (!rig.leg) S.armed[id] = false;
       } else rig.walking = false;
       rig.home = st.yaw;
       const dx = pl.metres - rig.pos.x, dz = pl.z - rig.pos.z, d = Math.hypot(dx, dz);

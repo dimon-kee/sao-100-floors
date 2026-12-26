@@ -63,10 +63,39 @@ export function blocked(a, b, rects, m = CLEAR){
 }
 
 /** The legs that walk `from` to station `st`: the station's `via` turns are taken only when the straight line
- * would go through the furniture, so a step down the row of hooks stays a step and does not detour down the aisle. */
-export function legTo(from, st, rects){
-  const via = st.via ? (Array.isArray(st.via) ? st.via : [st.via]) : [];
-  return via.length && blocked(from, st, rects) ? [...via, st] : [st];
+ * would go through the furniture, so a step down the row of hooks stays a step and does not detour down the aisle.
+ * `walking` is what is left of a walk this one interrupts. */
+export function legTo(from, st, rects, walking){
+  const via = st.via ? (Array.isArray(st.via) ? st.via : [st.via]) : [], rest = walking || [];
+  const clear = (a, path) => path.every((q, i) => !blocked(i ? path[i - 1] : a, q, rects));
+  const plan = a => {
+    if (!via.length || !blocked(a, st, rects)) return [st];
+    let i = rest.length ? via.length - 1 : 0;   // interrupted: she may be past the first turns, so join at the latest one in clear reach
+    while (i && !clear(a, [...via.slice(i), st])) i--;
+    return [...via.slice(i), st];
+  };
+  let path = plan(from);
+  // turned round between two turns, the new line can cross a table: walk on along the old one (known clear) until it does not
+  for (let k = 0; k < rest.length && !clear(from, path); k++) path = [...rest.slice(0, k + 1), ...plan(rest[k])];
+  return path;
+}
+
+/** A new station for a rig {pos, st, leg}: short and in sight is walked (`leg`), anything else is taken between frames. */
+export function retarget(rig, st, rects, seen){
+  if (st.x === rig.st.x && st.z === rig.st.z && st.pose === rig.st.pose) return;
+  const gap = Math.hypot(st.x - rig.pos.x, st.z - rig.pos.z), prev = rig.st;
+  rig.st = st;
+  if (gap > 0.05 && walks(gap, seen)) rig.leg = legTo(rig.pos, st, rects, rig.leg);
+  else { rig.leg = null; rig.pos = {x: st.x, z: st.z}; }
+  if (st.row && !prev.row) rig.late = rig.leg ? st.f : 0;   // setting off for the row late (the panel lands mid-phase): the first lamp waits that much longer
+}
+
+/** `step` metres along rig.leg, which becomes null on arrival. Returns the heading walked. */
+export function walkStep(rig, step){
+  const tgt = rig.leg[0], vx = tgt.x - rig.pos.x, vz = tgt.z - rig.pos.z, gap = Math.hypot(vx, vz);
+  if (gap <= step || gap < 1e-6){ rig.pos = {x: tgt.x, z: tgt.z}; rig.leg.shift(); if (!rig.leg.length) rig.leg = null; }
+  else rig.pos = {x: rig.pos.x + vx / gap * step, z: rig.pos.z + vz / gap * step};
+  return Math.atan2(vx, vz);
 }
 
 /** yaw that makes a rig at `from` face `to` (rigs face local +z, so yaw = atan2(dx, dz)). */
@@ -85,6 +114,7 @@ export function routine(HL, RL){
   const grindVia = {x: P.dome.x + 9, z: P.grind.z - 2.2};
   // out past the board, up the front of the hall, then in at the door: the long table runs between the board and that door
   const tableVia = [{x: P.board.x - 2.2, z: P.board.z + 1.5}, {x: P.board.x - 2.2, z: P.table.z - 1.1}];
+  const boardVia = [...tableVia].reverse();
   const atCounter = {x: P.tea.cx + 0.8, z: P.counterZ - 1.9};
   // the one corridor of the teahouse floor with no table in it. Two points, not one: she turns into the aisle on her own
   // line, walks it, and turns off on the far line — cutting the corner diagonally clipped the two rows of tables.
@@ -96,11 +126,11 @@ export function routine(HL, RL){
     // 薇拉·戈恩 — npc-vela-gorn.md daily_routine
     vela: {
       // 「在燈籍所本署長桌後核發與換片」
-      long_dusk_first:  {...atTable, yaw: 0, pose: 'table'},
+      long_dusk_first:  {...atTable, yaw: 0, pose: 'table', via: tableVia},
       // 「到穹頂市集監秤…開秤鐘與收秤鐘之間她不離開市集」
       direct_noon:      {...atMarket, yaw: 0, pose: 'market'},
       // 「執行退片。當日名單由她親手寫在門口木板上，寫完會站在板前看一會兒才回屋」
-      long_dusk_second: {...atBoard, yaw: face(atBoard, P.board), pose: 'board'},
+      long_dusk_second: {...atBoard, yaw: face(atBoard, P.board), pose: 'board', via: boardVia},
       // 「獨自留在本署整理籍簿」— the hall is solid, so this is her at its door, turned to go in
       full_night:       {...atLedger, yaw: Math.PI, pose: 'ledger', via: tableVia}
     },
@@ -138,13 +168,17 @@ export function routine(HL, RL){
   };
 }
 
-/** The station for `id` at `phase`; `f` (0..1 through the phase) walks Penny down the row of hooks. */
-export function stationAt(R, id, phase, f = 0){
+// counter to the first lamp is ~21 s on foot, and a lamp's even share of the 55 s phase is 7: the first one waits for her
+const FIRST_LAMP = 0.35, FIRST_LAMP_MAX = 0.55;   // capped, so a very late start still moves down the row
+
+/** The station for `id` at `phase`; `f` (0..1 through the phase) walks Penny down the row of hooks, `late` is the f she set off at. */
+export function stationAt(R, id, phase, f = 0, late = 0){
   const s = R[id] && R[id][phase];
   if (!s) throw new Error('no station: ' + id + ' / ' + phase);
   if (!s.row) return s;
-  const i = Math.min(s.row.length - 1, Math.max(0, Math.floor(f * s.row.length)));
-  return {...s, x: s.row[i], step: i};
+  const hold = Math.min(FIRST_LAMP + late, FIRST_LAMP_MAX);
+  const i = Math.min(s.row.length - 1, Math.max(0, Math.floor((f - hold) / (1 - hold) * s.row.length)));
+  return {...s, x: s.row[i], step: i, f};
 }
 
 /** Where each person is allowed to be: the Hollow for Oren, the ridge deck for the other three. For the selftest. */

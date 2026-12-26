@@ -4,7 +4,8 @@
 import {FALLBACK} from './world-data.js';
 import * as T from './render/terrain.js';
 import {hollowLots, ridgeLots} from './scenes/hollow-layout.js';
-import {PHASES, WALK, walks, ridgeSpots, routine, stationAt, bounds, furniture, blocked, legTo, CLEAR} from './scenes/hollow-routine.js';
+import {PHASES, WALK, walks, ridgeSpots, routine, stationAt, bounds, furniture, blocked, legTo, retarget, walkStep, CLEAR} from './scenes/hollow-routine.js';
+import {BLEND_MIN} from './daycycle.js';
 import {NPC_IDS} from './features/dialogue.js';
 
 const inRect = (p, r) => p.x >= r.x0 && p.x <= r.x1 && p.z >= r.z0 && p.z <= r.z1;
@@ -130,10 +131,83 @@ export default function routineTests(ok){
   })());
   ok('[作息] 轉折點只在真的擋路時才用：裴妮沿掛鉤一盞一盞挪位時，不會每挪一盞就折回走道', (() => {
     for (let k = 0; k < 7; k++){
-      const a = st('penny', 'long_dusk_second', k / 8 + 0.001), b = st('penny', 'long_dusk_second', (k + 1) / 8 + 0.001);
-      if (gap(a, b) > 0.05 && legTo(a, b, F.all).length !== 1) return false;
+      const s = st('penny', 'long_dusk_second'), a = {...s, x: P.lampX[k]}, b = {...s, x: P.lampX[k + 1]};
+      if (legTo(a, b, F.all).length !== 1) return false;
     }
     return true;
+  })());
+
+  // every place a person can be settled: four phases, and for Penny each of the eight lamps
+  const spots = id => PHASES.flatMap(p => st(id, p).row ? st(id, p).row.map(x => ({...st(id, p), x})) : [st(id, p)]);
+  const clear = (from, path) => path.every((q, i) => !blocked(i ? path[i - 1] : from, q, F.all));
+  // only what retarget() would walk: a longer move (Vela to the market, ~96 m) is placed, not walked
+  const safe = (from, to, ...walking) => !walks(gap(from, to), 0) || clear(from, legTo(from, to, F.all, ...walking));
+  ok('[作息] 任意兩個時段之間（不只相鄰；裴妮含每一盞燈）的路線都不穿過家具', NPC_IDS.every(id =>
+    spots(id).every(a => spots(id).every(b => safe(a, b)))));
+  ok('[作息] 走到一半又跳時段：從路上任何一點改走別的地方，也不穿過家具', NPC_IDS.every(id =>
+    spots(id).every(a => spots(id).every(b => {
+      if (!walks(gap(a, b), 0)) return true;
+      const path = legTo(a, b, F.all);
+      let from = a;
+      return path.every((to, i) => {
+        const n = Math.ceil(gap(from, to) / 0.5), a0 = from;
+        from = to;
+        for (let k = 0; k < n; k++){
+          const pos = {x: a0.x + (to.x - a0.x) * k / n, z: a0.z + (to.z - a0.z) * k / n};
+          if (!spots(id).every(c => safe(pos, c, path.slice(i)))) return false;
+        }
+        return true;
+      });
+    }))));
+  // Penny's second dusk from the counter, held up (not walking, clock running) from `from` to `to`; at 60x a phase minute is a real second
+  const lampWalk = (from = 0, to = 0, t0 = 0) => {
+    const c = st('penny', 'direct_noon'), rig = {pos: {x: c.x, z: c.z}, st: c, leg: null};
+    const dt = 0.05, T1 = S.phases[2].min, stood = [0, 0, 0, 0, 0, 0, 0, 0], order = [];
+    let z = c.z, back = false;
+    for (let t = t0; t < T1; t += dt){
+      retarget(rig, stationAt(R, 'penny', 'long_dusk_second', t / T1, rig.late), F.all, 0);
+      if (rig.leg){ if (t < from || t >= to) walkStep(rig, WALK.speed * dt); }
+      else { const i = rig.st.step; if (!stood[i]) order.push(i); stood[i] += dt; }
+      if (rig.pos.z > z + 1e-9) back = true;
+      z = rig.pos.z;
+    }
+    return {back, order: order.join(), stood, rig};
+  };
+  ok('[作息] 裴妮從櫃檯出發（60 倍速）依序在八盞燈前都站得到至少 1 秒，走道上不折返', (() => {
+    const w = lampWalk(0);
+    return !w.back && w.order === '0,1,2,3,4,5,6,7' && w.stood.every(s => s >= 1);
+  })());
+  ok('[作息] 面板跳進長昏（後）（開場後 BLEND_MIN 分才出發）：裴妮照樣依序站到八盞燈、每盞至少 0.5 秒、不折返', (() => {
+    const w = lampWalk(0, 0, BLEND_MIN);
+    return !w.back && w.order === '0,1,2,3,4,5,6,7' && w.stood.every(s => s >= 0.5);
+  })());
+  ok('[作息] 快收場才出發（f = 0.9）：第一盞的等待有上限，她往最後一盞走，不會卡在第一盞', (() => {
+    const w = lampWalk(0, 0, 0.9 * S.phases[2].min), {st: end, pos} = w.rig;
+    return end.step === 7 && [end.x, end.z, pos.x, pos.z].every(Number.isFinite) &&
+      st('penny', 'long_dusk_second', 0.7).step > 0 && stationAt(R, 'penny', 'long_dusk_second', 0.7, 0.5).step > 0;   // uncapped, the hold passes 0.7
+  })());
+  ok('[作息] 在走道上被耽擱、燈已換了幾盞才走：裴妮只改終點，不從第一個轉折點重走', (() => {
+    const w = lampWalk(8, 30);   // 8 s in she is in the aisle; by 30 s the row has moved on
+    return !w.back && w.order.endsWith('7');
+  })());
+
+  // walk a → b until `until`, turn to c for a second, turn back to b: from then on she never steps back the way she came (+z)
+  const backAndForth = (a, b, c, until) => {
+    const rig = {pos: {x: a.x, z: a.z}, st: a, leg: null}, step = WALK.speed * 0.05;
+    retarget(rig, b, F.all, 0);
+    for (let i = 0; rig.leg && !until(rig.pos) && i < 2000; i++) walkStep(rig, step);
+    retarget(rig, c, F.all, 0);
+    for (let i = 0; rig.leg && i < 20; i++) walkStep(rig, step);
+    retarget(rig, b, F.all, 0);
+    let z = rig.pos.z, back = 0;
+    for (let i = 0; rig.leg && i < 2000; i++){ walkStep(rig, step); back += Math.max(0, rig.pos.z - z); z = rig.pos.z; }
+    return back < 1e-9 && !rig.leg && gap(rig.pos, b) < 1e-9;
+  };
+  ok('[作息] 裴妮走到走道中段時 長昏（後）→全夜→長昏（後）：不走回走道頂端，照樣走到燈前',
+    backAndForth(st('penny', 'direct_noon'), st('penny', 'long_dusk_second'), st('penny', 'full_night'), p => p.z <= P.tea.z0 + 6));
+  ok('[作息] 薇拉走在兩個轉折點之間時改去全夜又改回長昏（前）：不折回靠木板那一個轉折點', (() => {
+    const a = st('vela', 'long_dusk_second'), b = st('vela', 'long_dusk_first'), [v0, v1] = b.via;
+    return backAndForth(a, b, st('vela', 'full_night'), p => Math.abs(p.x - v0.x) < 0.1 && p.z < (v0.z + v1.z) / 2);
   })());
 
   ok('[作息] 查不存在的人或時段會直接報錯，不會靜靜給一個假站位', (() => {
